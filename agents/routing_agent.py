@@ -1,11 +1,9 @@
-import os
-import json
-from openai import OpenAI
+from llm import LLMService
 
 
 class RoutingAgent:
-    def __init__(self):
-        self.api_key = os.getenv("OPENAI_API_KEY")
+    def __init__(self, llm_service=None, model_name=None):
+        self.llm_service = llm_service or LLMService(model_name=model_name, default_temperature=0)
 
     def route_mode(self, mode):
         """
@@ -23,17 +21,15 @@ class RoutingAgent:
         """
         LLM-based router for natural language requests.
         """
-        if not self.api_key:
+        if not self.llm_service.is_configured():
             return {
                 "selected_agent": "clarification_agent",
-                "intent": "missing_api_key",
+                "intent": "missing_llm_config",
                 "confidence": 0.0,
-                "reasoning": "OPENAI_API_KEY is not set.",
+                "reasoning": "The shared LLM service is not configured.",
                 "needs_clarification": True,
                 "clarification_question": "The smart routing model is not configured yet."
             }
-
-        client = OpenAI(api_key=self.api_key)
 
         if doc_context is None:
             doc_context = {"summary_preview": "", "candidate_headings": []}
@@ -101,17 +97,11 @@ Current app state:
 """
 
         try:
-            response = client.chat.completions.create(
-                model="gpt-4.1-mini",
+            return self.llm_service.generate_json(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
                 temperature=0,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
             )
-
-            content = response.choices[0].message.content.strip()
-            return json.loads(content)
 
         except Exception as e:
             return {

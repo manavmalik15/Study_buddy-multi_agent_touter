@@ -1,14 +1,18 @@
-import subprocess
+from llm import LLMService
 
 
 class ExplainingAgent:
-    def __init__(self, model_name="mistral:latest"):
-        self.model_name = model_name
+    def __init__(self, llm_service=None, model_name=None):
+        self.llm_service = llm_service or LLMService(model_name=model_name, default_temperature=0.4)
 
     def generate_full_lesson(self, retrieved_chunks):
         context = "\n\n".join(retrieved_chunks[:5])
 
-        prompt = f"""
+        system_prompt = """
+You are a patient, encouraging professor teaching a student from lecture slides.
+"""
+
+        user_prompt = f"""
 You are a patient, encouraging professor teaching a student from lecture slides.
 
 Your job:
@@ -35,19 +39,20 @@ Start with:
 "Alright dear student, today we are going to learn about ..."
 """
 
-        result = subprocess.run(
-            ["ollama", "run", self.model_name],
-            input=prompt,
-            text=True,
-            capture_output=True
+        return self.llm_service.generate_text(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=0.4,
         )
-
-        return result.stdout.strip()
 
     def answer_followup(self, question, retrieved_chunks):
         context = "\n\n".join(retrieved_chunks[:5])
 
-        prompt = f"""
+        system_prompt = """
+You are a helpful professor answering a student's follow-up question about a lecture.
+"""
+
+        user_prompt = f"""
 You are a helpful professor answering a student's follow-up question about a lecture.
 
 Rules:
@@ -62,12 +67,8 @@ Student question:
 Lecture Context:
 {context}
 """
-
-        result = subprocess.run(
-            ["ollama", "run", self.model_name],
-            input=prompt,
-            text=True,
-            capture_output=True
+        return self.llm_service.generate_text(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=0.3,
         )
-
-        return result.stdout.strip()

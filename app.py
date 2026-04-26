@@ -1,8 +1,10 @@
 import streamlit as st
 from pypdf import PdfReader
+from llm import LLMService
 from agents.routing_agent import RoutingAgent
 from rag.retrieval_agent import RetrievalAgent
 from agents.explaining_agent import ExplainingAgent
+from agents.quiz_agent import QuizAgent
 
 st.set_page_config(
     page_title="Study Buddy",
@@ -320,17 +322,23 @@ defaults = {
     "last_answer": "",
     "other_query": "",
     "router_result": None,
+    "quiz_data": None,
+    "quiz_query": "",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
+if "llm_service" not in st.session_state:
+    st.session_state.llm_service = LLMService()
 if "retrieval_agent" not in st.session_state:
     st.session_state.retrieval_agent = RetrievalAgent()
 if "routing_agent" not in st.session_state:
-    st.session_state.routing_agent = RoutingAgent()
+    st.session_state.routing_agent = RoutingAgent(llm_service=st.session_state.llm_service)
 if "explaining_agent" not in st.session_state:
-    st.session_state.explaining_agent = ExplainingAgent(model_name="mistral:latest")
+    st.session_state.explaining_agent = ExplainingAgent(llm_service=st.session_state.llm_service)
+if "quiz_agent" not in st.session_state:
+    st.session_state.quiz_agent = QuizAgent(llm_service=st.session_state.llm_service)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # HOME PAGE
@@ -433,24 +441,31 @@ if st.session_state.page == "home":
             st.markdown('</div>', unsafe_allow_html=True)
 
             if prep:
-                with st.spinner("Reading and indexing your document…"):
-                    text = extract_text_from_pdf(uploaded)
-                    st.session_state.document_text = text
-                    chunks = st.session_state.retrieval_agent.index_document(text)
-                    st.session_state.document_ready = True
+                try:
+                    with st.spinner("Reading and indexing your document…"):
+                        text = extract_text_from_pdf(uploaded)
+                        st.session_state.document_text = text
+                        chunks = st.session_state.retrieval_agent.index_document(text)
+                        st.session_state.document_ready = True
 
-                st.success(f"✓ Indexed {len(chunks)} sections — you're ready to go.")
+                    st.success(f"✓ Indexed {len(chunks)} sections — you're ready to go.")
 
-                if is_study:
-                    st.session_state.page = "explaining"
-                    st.session_state.explanation = ""
-                    st.session_state.retrieved_chunks = []
-                    st.session_state.lesson_sections = []
-                    st.session_state.current_section_index = 0
-                    st.session_state.last_answer = ""
-                    st.rerun()
-                else:
-                    st.info("Quiz Agent will generate questions. Feature coming soon!")
+                    if is_study:
+                        st.session_state.page = "explaining"
+                        st.session_state.explanation = ""
+                        st.session_state.retrieved_chunks = []
+                        st.session_state.lesson_sections = []
+                        st.session_state.current_section_index = 0
+                        st.session_state.last_answer = ""
+                        st.rerun()
+                    else:
+                        st.session_state.page = "quiz"
+                        st.session_state.quiz_data = None
+                        st.session_state.quiz_query = "Create a practice quiz from this lecture."
+                        st.rerun()
+                except Exception as exc:
+                    st.session_state.document_ready = False
+                    st.error(f"Document preparation failed: {exc}")
 
         st.markdown("""
         <div class="info-hint">
@@ -532,29 +547,60 @@ if st.session_state.page == "home":
 
             if selected_agent == "explaining_agent":
                 if st.session_state.document_text:
-                    retrieved_chunks = st.session_state.retrieval_agent.retrieve(st.session_state.other_query, top_k=5)
-                    st.session_state.retrieved_chunks = retrieved_chunks
+                    try:
+                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(st.session_state.other_query, top_k=5)
+                        st.session_state.retrieved_chunks = retrieved_chunks
 
-                    with st.spinner("Preparing explanation…"):
-                        answer = st.session_state.explaining_agent.answer_followup(
-                            st.session_state.other_query,
-                            retrieved_chunks
+                        with st.spinner("Preparing explanation…"):
+                            answer = st.session_state.explaining_agent.answer_followup(
+                                st.session_state.other_query,
+                                retrieved_chunks
+                            )
+
+                        st.session_state.last_answer = answer
+
+                        st.markdown(
+                            f'<div class="answer-card">'
+                            f'<div class="answer-who"><span class="live-dot"></span>&nbsp;Explaining Agent</div>'
+                            f'<div class="answer-text">{st.session_state.last_answer}</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
                         )
-
-                    st.session_state.last_answer = answer
-
-                    st.markdown(
-                        f'<div class="answer-card">'
-                        f'<div class="answer-who"><span class="live-dot"></span>&nbsp;Explaining Agent</div>'
-                        f'<div class="answer-text">{st.session_state.last_answer}</div>'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
+                    except Exception as exc:
+                        st.error(f"Explanation failed: {exc}")
                 else:
                     st.warning("Please upload a document first so I can explain from your lecture materials.")
 
             elif selected_agent == "quiz_agent":
-                st.info("Quiz Agent selected. Quiz mode can be connected next.")
+                if st.session_state.document_text:
+                    try:
+                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(st.session_state.other_query, top_k=5)
+                        st.session_state.retrieved_chunks = retrieved_chunks
+
+                        with st.spinner("Preparing quiz…"):
+                            st.session_state.quiz_data = st.session_state.quiz_agent.generate_quiz(retrieved_chunks)
+
+                        quiz_title = st.session_state.quiz_data.get("title", "Quick Quiz")
+                        st.markdown(
+                            f'<div class="answer-card">'
+                            f'<div class="answer-who"><span class="live-dot"></span>&nbsp;Quiz Agent</div>'
+                            f'<div class="answer-text">{quiz_title} is ready below.</div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+
+                        for idx, question in enumerate(st.session_state.quiz_data.get("questions", []), start=1):
+                            st.markdown(f"**Question {idx}.** {question.get('question', '')}")
+                            options = question.get("options", [])
+                            if options:
+                                for option in options:
+                                    st.write(f"- {option}")
+                            st.caption(f"Answer: {question.get('answer', '')}")
+                            st.caption(f"Why: {question.get('explanation', '')}")
+                    except Exception as exc:
+                        st.error(f"Quiz generation failed: {exc}")
+                else:
+                    st.warning("Please upload a document first so I can generate a quiz from your lecture materials.")
 
             elif selected_agent == "navigation_agent":
                 st.info("Navigation Agent selected. This can move you to the next or previous lesson section.")
@@ -600,15 +646,18 @@ elif st.session_state.page == "explaining":
     """, unsafe_allow_html=True)
 
     if not st.session_state.explanation:
-        with st.spinner("Retrieving content and preparing your lesson…"):
-            chunks = st.session_state.retrieval_agent.retrieve(
-                "main topic of the lecture", top_k=5
-            )
-            st.session_state.retrieved_chunks = chunks
-            explanation = st.session_state.explaining_agent.generate_full_lesson(chunks)
-            st.session_state.explanation = explanation
-            st.session_state.lesson_sections = split_sections(explanation)
-            st.session_state.current_section_index = 0
+        try:
+            with st.spinner("Retrieving content and preparing your lesson…"):
+                chunks = st.session_state.retrieval_agent.retrieve(
+                    "main topic of the lecture", top_k=5
+                )
+                st.session_state.retrieved_chunks = chunks
+                explanation = st.session_state.explaining_agent.generate_full_lesson(chunks)
+                st.session_state.explanation = explanation
+                st.session_state.lesson_sections = split_sections(explanation)
+                st.session_state.current_section_index = 0
+        except Exception as exc:
+            st.error(f"Lesson generation failed: {exc}")
 
     if st.session_state.lesson_sections:
         idx = st.session_state.current_section_index
@@ -669,11 +718,14 @@ elif st.session_state.page == "explaining":
     st.markdown('</div>', unsafe_allow_html=True)
 
     if ask and followup.strip():
-        with st.spinner("Thinking…"):
-            answer = st.session_state.explaining_agent.answer_followup(
-                followup, st.session_state.retrieved_chunks
-            )
-        st.session_state.last_answer = answer
+        try:
+            with st.spinner("Thinking…"):
+                answer = st.session_state.explaining_agent.answer_followup(
+                    followup, st.session_state.retrieved_chunks
+                )
+            st.session_state.last_answer = answer
+        except Exception as exc:
+            st.error(f"Follow-up answer failed: {exc}")
 
     if st.session_state.last_answer:
         st.markdown(
@@ -683,5 +735,81 @@ elif st.session_state.page == "explaining":
             f'</div>',
             unsafe_allow_html=True,
         )
+
+    st.markdown('</div>', unsafe_allow_html=True)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# QUIZ PAGE
+# ─────────────────────────────────────────────────────────────────────────────
+elif st.session_state.page == "quiz":
+
+    st.markdown('<div class="btn-ghost">', unsafe_allow_html=True)
+    if st.button("← Back to home", key="quiz_back_btn"):
+        st.session_state.page = "home"
+        st.session_state.quiz_data = None
+        st.session_state.quiz_query = ""
+        st.rerun()
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    st.markdown("""
+    <div style="padding:20px 0 8px;">
+        <h1 style="font-size:38px;margin:0 0 6px;">Practice Quiz</h1>
+        <p style="font-size:14px;color:#7A7870;margin:0;">
+            Test yourself on the key ideas from your uploaded material.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown('<div class="card">', unsafe_allow_html=True)
+    badge("Quiz Agent · Active")
+
+    quiz_prompt = st.text_input(
+        "Quiz topic",
+        value=st.session_state.quiz_query or "Create a practice quiz from this lecture.",
+        placeholder="e.g. Focus on the main concepts and definitions",
+        label_visibility="collapsed",
+        key="quiz_prompt_input",
+    )
+
+    st.markdown('<div class="btn-teal">', unsafe_allow_html=True)
+    generate_quiz = st.button("Generate Quiz →", use_container_width=True, key="generate_quiz_btn")
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    if generate_quiz and quiz_prompt.strip():
+        st.session_state.quiz_query = quiz_prompt
+        try:
+            with st.spinner("Retrieving content and writing your quiz…"):
+                quiz_chunks = st.session_state.retrieval_agent.retrieve(quiz_prompt, top_k=5)
+                st.session_state.retrieved_chunks = quiz_chunks
+                st.session_state.quiz_data = st.session_state.quiz_agent.generate_quiz(quiz_chunks)
+        except Exception as exc:
+            st.error(f"Quiz generation failed: {exc}")
+
+    quiz_data = st.session_state.quiz_data
+    if quiz_data:
+        st.markdown(f"### {quiz_data.get('title', 'Practice Quiz')}")
+        for idx, question in enumerate(quiz_data.get("questions", []), start=1):
+            st.markdown(f"**Question {idx}.** {question.get('question', '')}")
+            if question.get("type") == "multiple_choice":
+                st.radio(
+                    "Choose one",
+                    question.get("options", []),
+                    key=f"quiz_question_{idx}",
+                    label_visibility="collapsed",
+                )
+            else:
+                st.text_input(
+                    "Your answer",
+                    key=f"quiz_short_answer_{idx}",
+                    label_visibility="collapsed",
+                    placeholder="Type your answer here",
+                )
+
+            with st.expander("Show answer"):
+                st.write(question.get("answer", ""))
+                explanation = question.get("explanation")
+                if explanation:
+                    st.caption(explanation)
+            st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
 
     st.markdown('</div>', unsafe_allow_html=True)

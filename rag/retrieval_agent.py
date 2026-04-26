@@ -4,10 +4,23 @@ from chromadb.config import Settings
 
 
 class RetrievalAgent:
-    def __init__(self, collection_name="study_buddy_docs"):
-        self.model = SentenceTransformer("all-MiniLM-L6-v2")
+    def __init__(self, collection_name="study_buddy_docs", model_name="all-MiniLM-L6-v2"):
+        self.model_name = model_name
+        self.model = None
         self.client = chromadb.Client(Settings(anonymized_telemetry=False))
         self.collection = self.client.get_or_create_collection(name=collection_name)
+
+    def _get_model(self):
+        if self.model is None:
+            try:
+                self.model = SentenceTransformer(self.model_name)
+            except Exception as exc:
+                raise RuntimeError(
+                    "Could not load the embedding model. If this is your first run, "
+                    "make sure you have internet access so Hugging Face can download "
+                    f"'{self.model_name}', or use an environment where it is already cached."
+                ) from exc
+        return self.model
 
     def chunk_text(self, text, chunk_size=120, overlap=30):
         words = text.split()
@@ -23,6 +36,7 @@ class RetrievalAgent:
         return chunks
 
     def index_document(self, text):
+        model = self._get_model()
         chunks = self.chunk_text(text)
 
         existing = self.collection.get()
@@ -30,7 +44,7 @@ class RetrievalAgent:
             self.collection.delete(ids=existing["ids"])
 
         for i, chunk in enumerate(chunks):
-            embedding = self.model.encode(chunk).tolist()
+            embedding = model.encode(chunk).tolist()
             self.collection.add(
                 ids=[f"chunk_{i}"],
                 embeddings=[embedding],
@@ -40,7 +54,8 @@ class RetrievalAgent:
         return chunks
 
     def retrieve(self, query, top_k=3):
-        query_embedding = self.model.encode(query).tolist()
+        model = self._get_model()
+        query_embedding = model.encode(query).tolist()
 
         results = self.collection.query(
             query_embeddings=[query_embedding],
