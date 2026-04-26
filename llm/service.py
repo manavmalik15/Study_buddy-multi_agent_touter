@@ -10,7 +10,7 @@ class LLMService:
         model_name="meta-llama/Llama-3.1-8B-Instruct:cheapest",
         api_key=None,
         base_url="https://router.huggingface.co/v1",
-        default_temperature=0.2,
+        default_temperature=0.3,
     ):
         self.model_name = model_name or os.getenv("LLM_MODEL", "gpt-4.1-mini")
         self.base_url = base_url or os.getenv("LLM_BASE_URL")

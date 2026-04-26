@@ -45,3 +45,72 @@ Lecture Context:
             user_prompt=user_prompt,
             temperature=0.3,
         )
+
+    def check_answer(self, question, student_answer):
+        question_type = question.get("type", "short_answer")
+        correct_answer = (question.get("answer") or "").strip()
+        explanation = question.get("explanation", "")
+        student_answer = (student_answer or "").strip()
+
+        if not student_answer:
+            return {
+                "is_correct": False,
+                "score": 0.0,
+                "feedback": "No answer was submitted yet.",
+                "correct_answer": correct_answer,
+                "explanation": explanation,
+            }
+
+        if question_type == "multiple_choice":
+            is_correct = student_answer.lower() == correct_answer.lower()
+            return {
+                "is_correct": is_correct,
+                "score": 1.0 if is_correct else 0.0,
+                "feedback": "Correct." if is_correct else "Not quite. Try comparing your choice to the key idea in the lecture.",
+                "correct_answer": correct_answer,
+                "explanation": explanation,
+            }
+
+        system_prompt = """
+You are grading a student's short-answer quiz response.
+Judge whether the student's answer is correct based on the target answer and explanation.
+Be fair about wording differences, but do not accept answers that change the meaning.
+Return valid JSON only.
+"""
+
+        user_prompt = f"""
+Evaluate this student answer.
+
+Return JSON with this exact shape:
+{{
+  "is_correct": true,
+  "score": 1.0,
+  "feedback": "one or two sentence feedback"
+}}
+
+Question:
+{question.get("question", "")}
+
+Correct answer:
+{correct_answer}
+
+Reference explanation:
+{explanation}
+
+Student answer:
+{student_answer}
+"""
+
+        result = self.llm_service.generate_json(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=0,
+        )
+
+        return {
+            "is_correct": bool(result.get("is_correct", False)),
+            "score": float(result.get("score", 0.0)),
+            "feedback": result.get("feedback", "Feedback unavailable."),
+            "correct_answer": correct_answer,
+            "explanation": explanation,
+        }

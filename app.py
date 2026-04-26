@@ -246,6 +246,67 @@ h1, h2, h3 {
     margin-bottom: 8px;
 }
 .answer-text { font-size: 14.5px; color: #1C4A42; line-height: 1.75; }
+.quiz-answer {
+    background: #FAFAF8;
+    border: 1px solid #E5E2DA;
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin: 10px 0 20px;
+}
+.quiz-answer-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #9B9890;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+.quiz-answer-text {
+    font-size: 14px;
+    color: #4A4840;
+    line-height: 1.7;
+}
+.quiz-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 12px 0 18px;
+    flex-wrap: wrap;
+}
+.quiz-intro {
+    font-size: 13px;
+    color: #7A7870;
+    margin: 0;
+}
+.quiz-feedback {
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin: 12px 0 20px;
+}
+.quiz-feedback.correct {
+    background: #EFF9F7;
+    border: 1px solid #C5EDE4;
+}
+.quiz-feedback.incorrect {
+    background: #FFF5F2;
+    border: 1px solid #F3D1C6;
+}
+.quiz-feedback-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+.quiz-feedback.correct .quiz-feedback-title,
+.quiz-feedback.correct .quiz-answer-text {
+    color: #1C4A42;
+}
+.quiz-feedback.incorrect .quiz-feedback-title,
+.quiz-feedback.incorrect .quiz-answer-text {
+    color: #7B3B2C;
+}
 .info-hint {
     background: #F0F0EB;
     border-radius: 12px;
@@ -306,6 +367,42 @@ def extract_text_from_pdf(uploaded_file):
             text_parts.append(page_text)
     return "\n".join(text_parts)
 
+
+def activate_document(doc_name):
+    document = st.session_state.document_library.get(doc_name)
+    if not document:
+        raise ValueError(f"Document '{doc_name}' is not available in this session.")
+
+    st.session_state.document_text = document["text"]
+    st.session_state.document_ready = True
+    st.session_state.active_document_name = doc_name
+    st.session_state.retrieval_agent.index_document(document["text"])
+
+
+def save_uploaded_document(uploaded_file):
+    text = extract_text_from_pdf(uploaded_file)
+    chunks = st.session_state.retrieval_agent.index_document(text)
+    st.session_state.document_text = text
+    st.session_state.document_ready = True
+    st.session_state.active_document_name = uploaded_file.name
+    st.session_state.document_library[uploaded_file.name] = {
+        "text": text,
+        "section_count": len(chunks),
+    }
+    return chunks
+
+
+def reset_learning_views():
+    st.session_state.explanation = ""
+    st.session_state.retrieved_chunks = []
+    st.session_state.lesson_sections = []
+    st.session_state.current_section_index = 0
+    st.session_state.last_answer = ""
+    st.session_state.quiz_data = None
+    st.session_state.quiz_query = ""
+    st.session_state.revealed_answers = {}
+    st.session_state.quiz_feedback = {}
+
 # ─────────────────────────────────────────────────────────────────────────────
 # SESSION STATE
 # ─────────────────────────────────────────────────────────────────────────────
@@ -324,6 +421,10 @@ defaults = {
     "router_result": None,
     "quiz_data": None,
     "quiz_query": "",
+    "revealed_answers": {},
+    "document_library": {},
+    "active_document_name": None,
+    "quiz_feedback": {},
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -368,13 +469,11 @@ if st.session_state.page == "home":
         </div>
         """, unsafe_allow_html=True)
         st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        st.markdown('<div class="btn-dark">', unsafe_allow_html=True)
         if st.button("Start Studying", use_container_width=True, key="btn_study"):
             st.session_state.mode = "study"
             st.session_state.route = st.session_state.routing_agent.route_mode("study")
             st.session_state.router_result = None
             st.rerun()
-        st.markdown('</div>', unsafe_allow_html=True)
 
     with col2:
         st.markdown("""
@@ -385,13 +484,11 @@ if st.session_state.page == "home":
         </div>
         """, unsafe_allow_html=True)
         st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        st.markdown('<div class="btn-ghost">', unsafe_allow_html=True)
         if st.button("Start Practicing", use_container_width=True, key="btn_practice"):
             st.session_state.mode = "practice"
             st.session_state.route = st.session_state.routing_agent.route_mode("practice")
             st.session_state.router_result = None
             st.rerun()
-        st.markdown('</div>', unsafe_allow_html=True)
 
     with col3:
         st.markdown("""
@@ -402,13 +499,47 @@ if st.session_state.page == "home":
         </div>
         """, unsafe_allow_html=True)
         st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
-        st.markdown('<div class="btn-teal">', unsafe_allow_html=True)
         if st.button("Ask Study Buddy", use_container_width=True, key="btn_other"):
             st.session_state.mode = "other"
             st.session_state.route = st.session_state.routing_agent.route_mode("other")
             st.session_state.router_result = None
             st.rerun()
-        st.markdown('</div>', unsafe_allow_html=True)
+
+    if st.session_state.document_library:
+        st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
+        badge("Session Files · Available")
+        st.markdown(
+            "<h3 style='font-size:22px;margin-bottom:4px;'>Files in this session</h3>"
+            "<p style='font-size:13px;color:#7A7870;margin-bottom:16px;'>"
+            "These uploads stay available while the app is open. You can switch between them without re-uploading.</p>",
+            unsafe_allow_html=True,
+        )
+
+        doc_options = list(st.session_state.document_library.keys())
+        default_index = 0
+        if st.session_state.active_document_name in doc_options:
+            default_index = doc_options.index(st.session_state.active_document_name)
+
+        selected_session_doc = st.selectbox(
+            "Available session files",
+            doc_options,
+            index=default_index,
+            key="session_doc_selector",
+        )
+
+        selected_doc_meta = st.session_state.document_library[selected_session_doc]
+        active_label = "Yes" if selected_session_doc == st.session_state.active_document_name else "No"
+        st.caption(
+            f"Sections indexed: {selected_doc_meta['section_count']} • Active now: {active_label}"
+        )
+
+        if st.button("Use This File", use_container_width=True, key="use_session_doc_btn"):
+            try:
+                activate_document(selected_session_doc)
+                reset_learning_views()
+                st.success(f"{selected_session_doc} is now the active file.")
+            except Exception as exc:
+                st.error(f"Could not activate file: {exc}")
 
     # STUDY / PRACTICE DOCUMENT FLOW
     if st.session_state.route in ("explaining", "quiz"):
@@ -417,92 +548,108 @@ if st.session_state.page == "home":
         is_study = st.session_state.route == "explaining"
         upload_key = "study_upload" if is_study else "quiz_upload"
 
-        st.markdown('<div class="card">', unsafe_allow_html=True)
-        badge("Routing Agent · " + ("Study" if is_study else "Practice") + " Mode")
+        upload_container = st.container()
+        with upload_container:
+            badge("Routing Agent · " + ("Study" if is_study else "Practice") + " Mode")
 
-        st.markdown(
-            "<h3 style='font-size:22px;margin-bottom:4px;'>Upload your material</h3>"
-            "<p style='font-size:13px;color:#7A7870;margin-bottom:20px;'>"
-            "Drop in your lecture slides or notes — PDF only.</p>",
-            unsafe_allow_html=True,
-        )
+            st.markdown(
+                "<h3 style='font-size:22px;margin-bottom:4px;'>Upload your material</h3>"
+                "<p style='font-size:13px;color:#7A7870;margin-bottom:20px;'>"
+                "Drop in your lecture slides or notes — PDF only, or reuse a file from this session.</p>",
+                unsafe_allow_html=True,
+            )
 
-        uploaded = st.file_uploader(
-            "Choose a PDF",
-            type="pdf",
-            key=upload_key,
-            label_visibility="collapsed",
-        )
+            existing_docs = list(st.session_state.document_library.keys())
+            if existing_docs:
+                selected_existing_doc = st.selectbox(
+                    "Reuse an uploaded file",
+                    existing_docs,
+                    index=existing_docs.index(st.session_state.active_document_name)
+                    if st.session_state.active_document_name in existing_docs else 0,
+                    key=f"existing_doc_{upload_key}",
+                )
 
-        if uploaded:
-            st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
-            st.markdown('<div class="btn-teal">', unsafe_allow_html=True)
-            prep = st.button("Prepare Document →", use_container_width=True, key="prep_btn")
-            st.markdown('</div>', unsafe_allow_html=True)
+                if st.button("Use Selected File →", use_container_width=True, key=f"use_existing_{upload_key}"):
+                    try:
+                        with st.spinner("Loading your saved session document…"):
+                            activate_document(selected_existing_doc)
+                            reset_learning_views()
 
-            if prep:
-                try:
-                    with st.spinner("Reading and indexing your document…"):
-                        text = extract_text_from_pdf(uploaded)
-                        st.session_state.document_text = text
-                        chunks = st.session_state.retrieval_agent.index_document(text)
-                        st.session_state.document_ready = True
-
-                    st.success(f"✓ Indexed {len(chunks)} sections — you're ready to go.")
-
-                    if is_study:
-                        st.session_state.page = "explaining"
-                        st.session_state.explanation = ""
-                        st.session_state.retrieved_chunks = []
-                        st.session_state.lesson_sections = []
-                        st.session_state.current_section_index = 0
-                        st.session_state.last_answer = ""
+                        if is_study:
+                            st.session_state.page = "explaining"
+                        else:
+                            st.session_state.page = "quiz"
+                            st.session_state.quiz_query = "Create a practice quiz from this lecture."
                         st.rerun()
-                    else:
-                        st.session_state.page = "quiz"
-                        st.session_state.quiz_data = None
-                        st.session_state.quiz_query = "Create a practice quiz from this lecture."
-                        st.rerun()
-                except Exception as exc:
-                    st.session_state.document_ready = False
-                    st.error(f"Document preparation failed: {exc}")
+                    except Exception as exc:
+                        st.error(f"Could not reuse file: {exc}")
 
-        st.markdown("""
-        <div class="info-hint">
-            <div class="info-hint-label">How it works</div>
-            <div class="info-hint-text">
-                Your PDF is parsed, chunked, and stored in a vector database.
-                The Retrieval Agent searches it during every lesson and quiz.
+                st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
+
+            uploaded = st.file_uploader(
+                "Choose a PDF",
+                type="pdf",
+                key=upload_key,
+                label_visibility="collapsed",
+            )
+
+            if uploaded:
+                st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
+                prep = st.button("Prepare Document →", use_container_width=True, key="prep_btn")
+
+                if prep:
+                    try:
+                        with st.spinner("Reading and indexing your document…"):
+                            chunks = save_uploaded_document(uploaded)
+                            reset_learning_views()
+
+                        st.success(f"✓ Indexed {len(chunks)} sections from {uploaded.name} — you're ready to go.")
+
+                        if is_study:
+                            st.session_state.page = "explaining"
+                            st.rerun()
+                        else:
+                            st.session_state.page = "quiz"
+                            st.session_state.quiz_query = "Create a practice quiz from this lecture."
+                            st.rerun()
+                    except Exception as exc:
+                        st.session_state.document_ready = False
+                        st.error(f"Document preparation failed: {exc}")
+
+            st.markdown("""
+            <div class="info-hint">
+                <div class="info-hint-label">How it works</div>
+                <div class="info-hint-text">
+                    Your PDF is parsed, chunked, and stored in a vector database.
+                    The Retrieval Agent searches it during every lesson and quiz.
+                </div>
             </div>
-        </div>
-        """, unsafe_allow_html=True)
-        st.markdown('</div>', unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
 
     # OTHER FLOW
     elif st.session_state.route == "other":
         st.markdown('<div class="divider"></div>', unsafe_allow_html=True)
 
-        st.markdown('<div class="card">', unsafe_allow_html=True)
-        badge("Routing Agent · Other Request")
+        other_container = st.container()
+        with other_container:
+            badge("Routing Agent · Other Request")
 
-        st.markdown(
-            "<h3 style='font-size:22px;margin-bottom:4px;'>Tell Study Buddy what you need</h3>"
-            "<p style='font-size:13px;color:#7A7870;margin-bottom:20px;'>"
-            "You can ask for an explanation, summary, quiz, or help moving through the lesson.</p>",
-            unsafe_allow_html=True,
-        )
+            st.markdown(
+                "<h3 style='font-size:22px;margin-bottom:4px;'>Tell Study Buddy what you need</h3>"
+                "<p style='font-size:13px;color:#7A7870;margin-bottom:20px;'>"
+                "You can ask for an explanation, summary, quiz, or help moving through the lesson.</p>",
+                unsafe_allow_html=True,
+            )
 
-        other_query = st.text_input(
-            "Other Request",
-            value=st.session_state.other_query,
-            placeholder="e.g. Explain RLHF more simply, summarize this lecture, or quiz me on reward models",
-            label_visibility="collapsed",
-            key="other_input"
-        )
+            other_query = st.text_input(
+                "Other Request",
+                value=st.session_state.other_query,
+                placeholder="e.g. Explain RLHF more simply, summarize this lecture, or quiz me on reward models",
+                label_visibility="collapsed",
+                key="other_input"
+            )
 
-        st.markdown('<div class="btn-teal">', unsafe_allow_html=True)
-        submit_other = st.button("Submit Request →", use_container_width=True, key="submit_other")
-        st.markdown('</div>', unsafe_allow_html=True)
+            submit_other = st.button("Submit Request →", use_container_width=True, key="submit_other")
 
         if submit_other and other_query.strip():
             st.session_state.other_query = other_query
@@ -544,6 +691,9 @@ if st.session_state.page == "home":
                 """,
                 unsafe_allow_html=True
             )
+
+            if st.session_state.active_document_name:
+                st.caption(f"Active file: {st.session_state.active_document_name}")
 
             if selected_agent == "explaining_agent":
                 if st.session_state.document_text:
@@ -618,14 +768,12 @@ if st.session_state.page == "home":
                 else:
                     st.warning("Could you clarify what you would like to do?")
 
-        st.markdown('</div>', unsafe_allow_html=True)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # EXPLAINING PAGE
 # ─────────────────────────────────────────────────────────────────────────────
 elif st.session_state.page == "explaining":
 
-    st.markdown('<div class="btn-ghost">', unsafe_allow_html=True)
     if st.button("← Back to home", key="back_btn"):
         st.session_state.page = "home"
         st.session_state.explanation = ""
@@ -634,7 +782,6 @@ elif st.session_state.page == "explaining":
         st.session_state.current_section_index = 0
         st.session_state.last_answer = ""
         st.rerun()
-    st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown("""
     <div style="padding:20px 0 8px;">
@@ -663,59 +810,51 @@ elif st.session_state.page == "explaining":
         idx = st.session_state.current_section_index
         total = len(st.session_state.lesson_sections)
 
-        st.markdown('<div class="card">', unsafe_allow_html=True)
-        badge("Explaining Agent · Active")
-        progress_bar(idx + 1, total)
+        lesson_container = st.container()
+        with lesson_container:
+            badge("Explaining Agent · Active")
+            progress_bar(idx + 1, total)
 
-        st.markdown("<div style='height:16px'></div>", unsafe_allow_html=True)
+            st.markdown("<div style='height:16px'></div>", unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="lesson-text">{st.session_state.lesson_sections[idx]}</div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
+
+            nav_l, nav_r = st.columns(2, gap="small")
+            with nav_l:
+                if st.button("← Previous", disabled=(idx == 0), use_container_width=True, key="prev"):
+                    st.session_state.current_section_index -= 1
+                    st.rerun()
+
+            with nav_r:
+                if idx < total - 1:
+                    if st.button("Next →", use_container_width=True, key="next"):
+                        st.session_state.current_section_index += 1
+                        st.rerun()
+                else:
+                    st.button("✓ Lesson Complete", use_container_width=True, disabled=True, key="done")
+
+    ask_container = st.container()
+    with ask_container:
+        badge("Explaining Agent · Ask Anything")
+
         st.markdown(
-            f'<div class="lesson-text">{st.session_state.lesson_sections[idx]}</div>',
+            "<h3 style='font-size:20px;margin:0 0 4px;'>Have a question?</h3>"
+            "<p style='font-size:13px;color:#7A7870;margin:0 0 16px;'>"
+            "Ask anything about the material — your agent will find the answer.</p>",
             unsafe_allow_html=True,
         )
-        st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
 
-        nav_l, nav_r = st.columns(2, gap="small")
-        with nav_l:
-            st.markdown('<div class="btn-ghost">', unsafe_allow_html=True)
-            if st.button("← Previous", disabled=(idx == 0), use_container_width=True, key="prev"):
-                st.session_state.current_section_index -= 1
-                st.rerun()
-            st.markdown('</div>', unsafe_allow_html=True)
+        followup = st.text_input(
+            "Ask",
+            placeholder="e.g. Can you explain this more simply?",
+            key="followup_input",
+            label_visibility="collapsed",
+        )
 
-        with nav_r:
-            if idx < total - 1:
-                st.markdown('<div class="btn-dark">', unsafe_allow_html=True)
-                if st.button("Next →", use_container_width=True, key="next"):
-                    st.session_state.current_section_index += 1
-                    st.rerun()
-                st.markdown('</div>', unsafe_allow_html=True)
-            else:
-                st.markdown('<div class="btn-teal">', unsafe_allow_html=True)
-                st.button("✓ Lesson Complete", use_container_width=True, disabled=True, key="done")
-                st.markdown('</div>', unsafe_allow_html=True)
-
-        st.markdown('</div>', unsafe_allow_html=True)
-
-    st.markdown('<div class="card">', unsafe_allow_html=True)
-    badge("Explaining Agent · Ask Anything")
-
-    st.markdown(
-        "<h3 style='font-size:20px;margin:0 0 4px;'>Have a question?</h3>"
-        "<p style='font-size:13px;color:#7A7870;margin:0 0 16px;'>"
-        "Ask anything about the material — your agent will find the answer.</p>",
-        unsafe_allow_html=True,
-    )
-
-    followup = st.text_input(
-        "Ask",
-        placeholder="e.g. Can you explain this more simply?",
-        key="followup_input",
-        label_visibility="collapsed",
-    )
-
-    st.markdown('<div class="btn-teal">', unsafe_allow_html=True)
-    ask = st.button("Ask →", use_container_width=True, key="ask_btn")
-    st.markdown('</div>', unsafe_allow_html=True)
+        ask = st.button("Ask →", use_container_width=True, key="ask_btn")
 
     if ask and followup.strip():
         try:
@@ -736,20 +875,21 @@ elif st.session_state.page == "explaining":
             unsafe_allow_html=True,
         )
 
-    st.markdown('</div>', unsafe_allow_html=True)
-
 # ─────────────────────────────────────────────────────────────────────────────
 # QUIZ PAGE
 # ─────────────────────────────────────────────────────────────────────────────
 elif st.session_state.page == "quiz":
 
-    st.markdown('<div class="btn-ghost">', unsafe_allow_html=True)
-    if st.button("← Back to home", key="quiz_back_btn"):
-        st.session_state.page = "home"
-        st.session_state.quiz_data = None
-        st.session_state.quiz_query = ""
-        st.rerun()
-    st.markdown('</div>', unsafe_allow_html=True)
+    top_l, top_r = st.columns([1, 3], gap="small")
+    with top_l:
+        st.markdown('<div class="btn-ghost">', unsafe_allow_html=True)
+        if st.button("← Back to home", key="quiz_back_btn"):
+            st.session_state.page = "home"
+            st.session_state.quiz_data = None
+            st.session_state.quiz_query = ""
+            st.session_state.revealed_answers = {}
+            st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown("""
     <div style="padding:20px 0 8px;">
@@ -760,8 +900,15 @@ elif st.session_state.page == "quiz":
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown('<div class="card">', unsafe_allow_html=True)
     badge("Quiz Agent · Active")
+    st.markdown(
+        """
+        <div class="quiz-toolbar">
+            <p class="quiz-intro">Choose a focus area or generate a mixed quiz from the full lecture.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     quiz_prompt = st.text_input(
         "Quiz topic",
@@ -782,34 +929,102 @@ elif st.session_state.page == "quiz":
                 quiz_chunks = st.session_state.retrieval_agent.retrieve(quiz_prompt, top_k=5)
                 st.session_state.retrieved_chunks = quiz_chunks
                 st.session_state.quiz_data = st.session_state.quiz_agent.generate_quiz(quiz_chunks)
+                st.session_state.revealed_answers = {}
+                st.session_state.quiz_feedback = {}
         except Exception as exc:
             st.error(f"Quiz generation failed: {exc}")
 
     quiz_data = st.session_state.quiz_data
     if quiz_data:
         st.markdown(f"### {quiz_data.get('title', 'Practice Quiz')}")
+        total_questions = len(quiz_data.get("questions", []))
+        graded_feedback = [
+            value for value in st.session_state.quiz_feedback.values()
+            if isinstance(value, dict) and "score" in value
+        ]
+        if graded_feedback:
+            score_total = sum(item.get("score", 0.0) for item in graded_feedback)
+            st.caption(f"Current score: {score_total:.1f} / {total_questions}")
+
         for idx, question in enumerate(quiz_data.get("questions", []), start=1):
+            question_key = f"quiz_question_{idx}"
+            short_answer_key = f"quiz_short_answer_{idx}"
+            feedback_key = f"quiz_feedback_{idx}"
+
             st.markdown(f"**Question {idx}.** {question.get('question', '')}")
             if question.get("type") == "multiple_choice":
                 st.radio(
                     "Choose one",
                     question.get("options", []),
-                    key=f"quiz_question_{idx}",
+                    key=question_key,
                     label_visibility="collapsed",
+                    index=None,
                 )
             else:
                 st.text_input(
                     "Your answer",
-                    key=f"quiz_short_answer_{idx}",
+                    key=short_answer_key,
                     label_visibility="collapsed",
                     placeholder="Type your answer here",
                 )
 
-            with st.expander("Show answer"):
-                st.write(question.get("answer", ""))
-                explanation = question.get("explanation")
-                if explanation:
-                    st.caption(explanation)
-            st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+            if st.button("Check answer", key=f"check_answer_{idx}"):
+                try:
+                    student_answer = (
+                        st.session_state.get(question_key)
+                        if question.get("type") == "multiple_choice"
+                        else st.session_state.get(short_answer_key)
+                    )
+                    st.session_state.quiz_feedback[feedback_key] = (
+                        st.session_state.quiz_agent.check_answer(question, student_answer)
+                    )
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not check answer: {exc}")
 
-    st.markdown('</div>', unsafe_allow_html=True)
+            feedback = st.session_state.quiz_feedback.get(feedback_key)
+            if feedback:
+                feedback_class = "correct" if feedback.get("is_correct") else "incorrect"
+                feedback_title = "Correct" if feedback.get("is_correct") else "Needs review"
+                feedback_html = f"""
+                <div class="quiz-feedback {feedback_class}">
+                    <div class="quiz-feedback-title">{feedback_title}</div>
+                    <div class="quiz-answer-text">{feedback.get("feedback", "")}</div>
+                """
+                if not feedback.get("is_correct"):
+                    feedback_html += (
+                        f'<div class="quiz-answer-label" style="margin-top:12px;">Correct answer</div>'
+                        f'<div class="quiz-answer-text">{feedback.get("correct_answer", "")}</div>'
+                    )
+                explanation = feedback.get("explanation")
+                if explanation:
+                    feedback_html += (
+                        f'<div class="quiz-answer-label" style="margin-top:12px;">Why</div>'
+                        f'<div class="quiz-answer-text">{explanation}</div>'
+                    )
+                feedback_html += "</div>"
+                st.markdown(feedback_html, unsafe_allow_html=True)
+
+            answer_key = f"quiz_answer_{idx}"
+            is_revealed = st.session_state.revealed_answers.get(answer_key, False)
+
+            answer_label = "Hide answer" if is_revealed else "Show answer"
+            if st.button(answer_label, key=f"toggle_answer_{idx}"):
+                st.session_state.revealed_answers[answer_key] = not is_revealed
+                st.rerun()
+
+            if st.session_state.revealed_answers.get(answer_key, False):
+                explanation = question.get("explanation")
+                answer_html = f"""
+                <div class="quiz-answer">
+                    <div class="quiz-answer-label">Answer</div>
+                    <div class="quiz-answer-text">{question.get("answer", "")}</div>
+                """
+                if explanation:
+                    answer_html += (
+                        f'<div class="quiz-answer-label" style="margin-top:12px;">Why</div>'
+                        f'<div class="quiz-answer-text">{explanation}</div>'
+                    )
+                answer_html += "</div>"
+                st.markdown(answer_html, unsafe_allow_html=True)
+            st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)

@@ -1,3 +1,10 @@
+import warnings
+
+warnings.filterwarnings(
+    "ignore",
+    message=r"Accessing `__path__` from `\.models\..*`\. Returning `__path__` instead\..*",
+)
+
 from sentence_transformers import SentenceTransformer
 import chromadb
 from chromadb.config import Settings
