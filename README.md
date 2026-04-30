@@ -1,81 +1,248 @@
-[![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/1PuxbblI)
-[![Open in Visual Studio Code](https://classroom.github.com/assets/open-in-vscode-2e0aaae1b6195c2367325f4f02e2d04e9abb55f0b24a779b69b11b9e10269abc.svg)](https://classroom.github.com/online_ide?assignment_repo_id=23416124&assignment_repo_type=AssignmentRepo)
-# Group Project Repository 
+# Study Buddy
 
-Welcome to CS494: Agentic AI **Group Project repository**   
+Study Buddy is a multi-agent AI tutoring application that helps students learn from their own lecture materials. Users upload a PDF of lecture slides or notes, and the system retrieves relevant content, explains concepts in a guided lesson format, and generates practice quizzes based on the uploaded document.
 
-This repository is for your **_project submission and milestone tracking_**.
+This project was built as a CS494 Agentic AI group project and demonstrates how multiple agents can coordinate around a shared learning task:
 
-- You may develop your code elsewhere (e.g., in your personal GitHub repositories), but you must commit and push your code here regularly to track progress and meet the scheduled check-ins or milestones.
-- You may also develop directly in this repository, committing your work as you progress.
+- A routing agent decides which capability is most appropriate for a user request.
+- A retrieval agent indexes and searches the uploaded lecture material.
+- An explaining agent teaches the content in a structured, student-friendly way.
+- A quiz agent generates questions and checks student answers.
 
-We have three remaining milestones related to code submission. Please make sure that your code is updated and pushed to the repository for each milestone:
-    1. Proposal
-    2. Project check-in
-    3. Final Code Submission
-> _Note_: No late submissions are allowed for the **project related** submission. 
----
-## Project Overview
+## Team Members
 
-Each team is tasked with designing and implementing a multi-agent system (MAS). Your project should demonstrate how multiple agents interact, coordinate, or solve a problem as a system.  
+- Manav Malik (manavmalik15)
+- Aya Taje (ataje)
 
----
+## Project Goals
 
-## Submission Guidelines
+The goal of Study Buddy is to turn static lecture PDFs into an interactive study experience. Instead of reading slides passively, a student can:
 
-1. **Code Submission:**  
-   - You may submit your code at any stage of development in this repository.  
-   - Ensure that your "final working code" is complete and available here by the submission deadline.  
+- upload class notes or slides,
+- receive a guided explanation of the material,
+- ask follow-up questions about the lesson,
+- generate quizzes from the lecture content,
+- check answers and receive feedback.
 
-2. **Documentation:**  
-   - You are expected to replace this `README.md` with a professional project README.  
-   - Your README should include:  
-     - Team members’ names  
-     - Project description  
-     - Clear instructions on how to run the code  
+The system is designed to keep retrieval, explanation, and assessment as separate responsibilities, which makes the multi-agent design easier to understand and extend.
 
-3. **Instructions on Running the Code:**  
-   Your README must clearly explain:  
-   - Environment requirements (e.g., Python version, Node.js, libraries)  
-   - Installation steps (e.g., `pip install -r requirements.txt`)  
-   - How to execute the code (commands, scripts, or examples)  
-   - Example input/output (if applicable)  
+## Features
 
----
+- PDF upload and text extraction
+- Lecture chunking and vector-based retrieval with ChromaDB
+- Guided lesson generation from retrieved lecture sections
+- Follow-up question answering grounded in the uploaded material
+- Quiz generation based on retrieved lecture context
+- Automatic answer checking and feedback
+- Routing agent for handling different study requests
+- Streamlit interface for an interactive user experience
 
-## Example README Structure (for reference)
+## Multi-Agent Architecture
 
-Below is an example of how a professional README might be structured. **You are expected to write your own professional and complete README for your project.**
+### 1. Routing Agent
 
+The routing agent is responsible for deciding what kind of help the user needs. It supports:
 
-### Project Name
-Multi-Agent Task Coordinator
+- study mode,
+- practice mode,
+- general requests through the "Other" flow.
 
-### Team Members
-- Alice Andrews (alice123)  - project lead, agentic design
-- Bob McKinsey (bob456) - backend development, system integration
-- Charles Ken (charles789) - Testing, documentation 
+For free-form requests, it can choose among several possible next agents, including explanation, quiz, retrieval, navigation, or clarification paths.
 
-### Description
-This project implements a multi-agent task coordination system in which agents communicate to allocate tasks efficiently and resolve conflicts dynamically.
+### 2. Retrieval Agent
+
+The retrieval agent:
+
+- extracts and chunks lecture text,
+- generates embeddings using `sentence-transformers`,
+- stores embeddings in ChromaDB,
+- retrieves the most relevant chunks for explanations and quizzes.
+
+This gives the other agents grounded context from the uploaded lecture instead of relying only on general model knowledge.
+
+### 3. Explaining Agent
+
+The explaining agent uses retrieved lecture content to:
+
+- create a full lesson overview,
+- break the lesson into readable sections,
+- answer follow-up questions in a teacher-like tone.
+
+### 4. Quiz Agent
+
+The quiz agent uses retrieved lecture content to:
+
+- generate short-answer and multiple-choice questions,
+- reveal correct answers,
+- evaluate student responses,
+- return brief feedback and explanations.
+
+## Tech Stack
+
+- Python
+- Streamlit
+- OpenAI-compatible client library
+- Hugging Face Router or another OpenAI-compatible LLM endpoint
+- Sentence Transformers
+- ChromaDB
+- PyPDF
+
+## Repository Structure
+
+```text
+.
+├── app.py
+├── README.md
+├── requirements.txt
+├── agents
+│   ├── explaining_agent.py
+│   ├── quiz_agent.py
+│   └── routing_agent.py
+├── llm
+│   ├── __init__.py
+│   └── service.py
+└── rag
+    └── retrieval_agent.py
+```
+
+## How It Works
+
+1. The user opens the Streamlit app.
+2. The user chooses Study, Practice, or Other.
+3. A PDF lecture file is uploaded and indexed.
+4. The retrieval agent chunks the text and stores vector embeddings.
+5. The selected agent uses retrieved content to either:
+   - explain the lesson,
+   - answer a follow-up question,
+   - generate a quiz.
+6. The user interacts with the generated lesson or quiz through the interface.
+
+## Installation
 
 ### Requirements
-- Python 3.10+  
-- Packages: `numpy`, `networkx`  
 
-### Installation
-Run the following commands:
+- Python 3.10 or newer recommended
+- `pip`
+
+### Setup
+
+Clone the repository and install dependencies:
 
 ```bash
-git clone https://github.com/<team-repo>/<project>.git
-cd <project>
+git clone <your-repository-url>
+cd group-project-code-submission-team-3
 pip install -r requirements.txt
-
-```
-### Running the project
-```
-python main.py
 ```
 
-### Results / Demo (optional)
-...
+## Environment Variables
+
+Study Buddy uses an OpenAI-compatible chat completion endpoint.
+
+Set the following environment variables before running the app:
+
+```bash
+export LLM_MODEL="meta-llama/Llama-3.1-8B-Instruct:cheapest"
+export LLM_API_KEY="your_api_key_here"
+export LLM_BASE_URL="https://router.huggingface.co/v1"
+```
+
+You may also use:
+
+- `OPENAI_API_KEY` instead of `LLM_API_KEY`
+- a local OpenAI-compatible endpoint such as Ollama by changing `LLM_BASE_URL`
+
+Example for a local Ollama-compatible setup:
+
+```bash
+export LLM_MODEL="your-local-model-name"
+export LLM_BASE_URL="http://localhost:11434/v1"
+```
+
+## Running the Project
+
+Start the Streamlit app with:
+
+```bash
+streamlit run app.py
+```
+
+Then open the local URL shown in the terminal, usually:
+
+```text
+http://localhost:8501
+```
+
+## Using the Application
+
+### Study Mode
+
+- Upload a lecture PDF.
+- The system retrieves the main content of the lecture.
+- The explaining agent generates a structured lesson.
+- Move section by section through the explanation.
+- Ask follow-up questions about the material.
+
+### Practice Mode
+
+- Upload a lecture PDF.
+- Generate a quiz from the lecture material or a chosen topic.
+- Answer multiple-choice or short-answer questions.
+- Receive feedback and reveal correct answers when needed.
+
+### Other Mode
+
+- Enter a natural-language request such as:
+  - "Explain reinforcement learning more simply"
+  - "Quiz me on reward models"
+  - "Summarize this lecture"
+- The routing agent decides which next step is most appropriate.
+
+## Example Use Cases
+
+- Reviewing lecture slides before an exam
+- Turning dense course notes into a guided lesson
+- Self-testing on important concepts and definitions
+- Asking focused questions about a class handout
+
+## Current Scope and Limitations
+
+This submission includes a working multi-agent tutoring application, but there are still some limitations:
+
+- The app currently works with PDF uploads only.
+- Retrieval quality depends on the quality of extracted PDF text.
+- Some router-selected paths are more fully implemented than others.
+- The document library is session-based rather than a long-term storage system.
+- The repository does not yet include a dedicated automated test suite.
+
+## Why This Is a Multi-Agent System
+
+This project is not a single prompt wrapped in a UI. It separates the tutoring workflow into agents with distinct responsibilities:
+
+- routing for decision-making,
+- retrieval for grounding,
+- explanation for teaching,
+- quiz generation and grading for assessment.
+
+These agents share state through the application and coordinate to support a larger educational workflow, which is the central agentic design idea behind the project.
+
+## Future Improvements
+
+- Add persistent multi-document support
+- Improve routing coverage for all agent branches
+- Add stronger document navigation and summarization flows
+- Add automated tests
+- Support more file types beyond PDF
+- Improve retrieval chunking and ranking quality
+
+## Submission Notes
+
+This repository contains the code for our final CS494 group project submission. The main deliverable is an interactive multi-agent study assistant that demonstrates:
+
+- agent specialization,
+- retrieval-augmented generation,
+- agent routing,
+- user-facing educational workflows in a complete application.
+
+## License
+
+This project was created for academic use as part of a university course submission.

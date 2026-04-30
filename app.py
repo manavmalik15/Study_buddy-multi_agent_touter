@@ -5,6 +5,8 @@ from agents.routing_agent import RoutingAgent
 from rag.retrieval_agent import RetrievalAgent
 from agents.explaining_agent import ExplainingAgent
 from agents.quiz_agent import QuizAgent
+from agents.query_enhancer_agent import QueryEnhancerAgent
+from agents.response_review_agent import ResponseReviewAgent
 
 st.set_page_config(
     page_title="Study Buddy",
@@ -398,10 +400,33 @@ def reset_learning_views():
     st.session_state.lesson_sections = []
     st.session_state.current_section_index = 0
     st.session_state.last_answer = ""
+    st.session_state.last_enhanced_query = None
+    st.session_state.last_review_notes = ""
     st.session_state.quiz_data = None
     st.session_state.quiz_query = ""
     st.session_state.revealed_answers = {}
     st.session_state.quiz_feedback = {}
+
+
+def enhance_query(user_query, intent="general"):
+    preview = st.session_state.document_text[:1200] if st.session_state.document_text else ""
+    enhancement = st.session_state.query_enhancer_agent.enhance_query(
+        user_query=user_query,
+        document_preview=preview,
+        intent=intent,
+    )
+    st.session_state.last_enhanced_query = enhancement
+    return enhancement
+
+
+def review_explanation(user_query, draft_response, retrieved_chunks):
+    review = st.session_state.response_review_agent.review_explanation(
+        user_query=user_query,
+        draft_response=draft_response,
+        retrieved_chunks=retrieved_chunks,
+    )
+    st.session_state.last_review_notes = review.get("notes", "")
+    return review.get("final_response", draft_response)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # SESSION STATE
@@ -417,6 +442,8 @@ defaults = {
     "lesson_sections": [],
     "current_section_index": 0,
     "last_answer": "",
+    "last_enhanced_query": None,
+    "last_review_notes": "",
     "other_query": "",
     "router_result": None,
     "quiz_data": None,
@@ -440,6 +467,10 @@ if "explaining_agent" not in st.session_state:
     st.session_state.explaining_agent = ExplainingAgent(llm_service=st.session_state.llm_service)
 if "quiz_agent" not in st.session_state:
     st.session_state.quiz_agent = QuizAgent(llm_service=st.session_state.llm_service)
+if "query_enhancer_agent" not in st.session_state:
+    st.session_state.query_enhancer_agent = QueryEnhancerAgent(llm_service=st.session_state.llm_service)
+if "response_review_agent" not in st.session_state:
+    st.session_state.response_review_agent = ResponseReviewAgent(llm_service=st.session_state.llm_service)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # HOME PAGE
@@ -698,16 +729,30 @@ if st.session_state.page == "home":
             if selected_agent == "explaining_agent":
                 if st.session_state.document_text:
                     try:
-                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(st.session_state.other_query, top_k=5)
+                        enhancement = enhance_query(st.session_state.other_query, intent="explain")
+                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(
+                            enhancement["retrieval_query"],
+                            top_k=5,
+                        )
                         st.session_state.retrieved_chunks = retrieved_chunks
 
                         with st.spinner("Preparing explanation…"):
-                            answer = st.session_state.explaining_agent.answer_followup(
-                                st.session_state.other_query,
+                            draft_answer = st.session_state.explaining_agent.answer_followup(
+                                enhancement["enhanced_query"],
                                 retrieved_chunks
+                            )
+                            answer = review_explanation(
+                                enhancement["enhanced_query"],
+                                draft_answer,
+                                retrieved_chunks,
                             )
 
                         st.session_state.last_answer = answer
+                        st.caption(
+                            f"Query Enhancer used: {enhancement['retrieval_query']}"
+                        )
+                        if st.session_state.last_review_notes:
+                            st.caption(f"Response Review Agent: {st.session_state.last_review_notes}")
 
                         st.markdown(
                             f'<div class="answer-card">'
@@ -724,12 +769,19 @@ if st.session_state.page == "home":
             elif selected_agent == "quiz_agent":
                 if st.session_state.document_text:
                     try:
-                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(st.session_state.other_query, top_k=5)
+                        enhancement = enhance_query(st.session_state.other_query, intent="quiz")
+                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(
+                            enhancement["retrieval_query"],
+                            top_k=5,
+                        )
                         st.session_state.retrieved_chunks = retrieved_chunks
 
                         with st.spinner("Preparing quiz…"):
                             st.session_state.quiz_data = st.session_state.quiz_agent.generate_quiz(retrieved_chunks)
 
+                        st.caption(
+                            f"Query Enhancer used: {enhancement['retrieval_query']}"
+                        )
                         quiz_title = st.session_state.quiz_data.get("title", "Quick Quiz")
                         st.markdown(
                             f'<div class="answer-card">'
@@ -756,10 +808,68 @@ if st.session_state.page == "home":
                 st.info("Navigation Agent selected. This can move you to the next or previous lesson section.")
 
             elif selected_agent == "retrieval_agent":
-                st.info("Retrieval Agent selected. Upload a relevant document first if needed.")
+                if st.session_state.document_text:
+                    try:
+                        enhancement = enhance_query(st.session_state.other_query, intent="retrieve")
+                        retrieved_chunks = st.session_state.retrieval_agent.retrieve(
+                            enhancement["retrieval_query"],
+                            top_k=5,
+                        )
+                        st.session_state.retrieved_chunks = retrieved_chunks
+                        st.caption(
+                            f"Query Enhancer used: {enhancement['retrieval_query']}"
+                        )
+                        st.markdown("### Retrieved lecture snippets")
+                        for idx, chunk in enumerate(retrieved_chunks, start=1):
+                            st.markdown(f"**Snippet {idx}.** {chunk}")
+                    except Exception as exc:
+                        st.error(f"Retrieval failed: {exc}")
+                else:
+                    st.warning("Please upload a document first so I can retrieve relevant lecture sections.")
 
             elif selected_agent == "query_enhancer":
-                st.info("Query Enhancement Agent selected. This can rewrite your question before retrieval.")
+                if st.session_state.document_text:
+                    try:
+                        enhancement = enhance_query(st.session_state.other_query, intent="explain")
+                        if enhancement.get("needs_clarification"):
+                            st.warning(
+                                enhancement.get("clarification_question")
+                                or "Please tell me which lecture idea you want to focus on."
+                            )
+                        else:
+                            retrieved_chunks = st.session_state.retrieval_agent.retrieve(
+                                enhancement["retrieval_query"],
+                                top_k=5,
+                            )
+                            st.session_state.retrieved_chunks = retrieved_chunks
+                            with st.spinner("Rewriting your request and preparing an explanation…"):
+                                draft_answer = st.session_state.explaining_agent.answer_followup(
+                                    enhancement["enhanced_query"],
+                                    retrieved_chunks,
+                                )
+                                reviewed_answer = review_explanation(
+                                    enhancement["enhanced_query"],
+                                    draft_answer,
+                                    retrieved_chunks,
+                                )
+
+                            st.session_state.last_answer = reviewed_answer
+                            st.caption(f"Original request: {st.session_state.other_query}")
+                            st.caption(f"Enhanced request: {enhancement['enhanced_query']}")
+                            st.caption(f"Retrieval query: {enhancement['retrieval_query']}")
+                            if st.session_state.last_review_notes:
+                                st.caption(f"Response Review Agent: {st.session_state.last_review_notes}")
+                            st.markdown(
+                                f'<div class="answer-card">'
+                                f'<div class="answer-who"><span class="live-dot"></span>&nbsp;Explaining Agent</div>'
+                                f'<div class="answer-text">{st.session_state.last_answer}</div>'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+                    except Exception as exc:
+                        st.error(f"Query enhancement flow failed: {exc}")
+                else:
+                    st.warning("Please upload a document first so I can improve your request against your lecture.")
 
             elif selected_agent == "clarification_agent":
                 clarification_question = result.get("clarification_question")
@@ -799,7 +909,12 @@ elif st.session_state.page == "explaining":
                     "main topic of the lecture", top_k=5
                 )
                 st.session_state.retrieved_chunks = chunks
-                explanation = st.session_state.explaining_agent.generate_full_lesson(chunks)
+                draft_explanation = st.session_state.explaining_agent.generate_full_lesson(chunks)
+                explanation = review_explanation(
+                    "Teach the main topic of the lecture.",
+                    draft_explanation,
+                    chunks,
+                )
                 st.session_state.explanation = explanation
                 st.session_state.lesson_sections = split_sections(explanation)
                 st.session_state.current_section_index = 0
@@ -859,14 +974,35 @@ elif st.session_state.page == "explaining":
     if ask and followup.strip():
         try:
             with st.spinner("Thinking…"):
-                answer = st.session_state.explaining_agent.answer_followup(
-                    followup, st.session_state.retrieved_chunks
+                enhancement = enhance_query(followup, intent="explain")
+                if enhancement.get("retrieval_query"):
+                    followup_chunks = st.session_state.retrieval_agent.retrieve(
+                        enhancement["retrieval_query"],
+                        top_k=5,
+                    )
+                else:
+                    followup_chunks = st.session_state.retrieved_chunks
+                st.session_state.retrieved_chunks = followup_chunks
+                draft_answer = st.session_state.explaining_agent.answer_followup(
+                    enhancement["enhanced_query"],
+                    followup_chunks
+                )
+                answer = review_explanation(
+                    enhancement["enhanced_query"],
+                    draft_answer,
+                    followup_chunks,
                 )
             st.session_state.last_answer = answer
         except Exception as exc:
             st.error(f"Follow-up answer failed: {exc}")
 
     if st.session_state.last_answer:
+        if st.session_state.last_enhanced_query:
+            st.caption(
+                f"Query Enhancer used: {st.session_state.last_enhanced_query.get('retrieval_query', '')}"
+            )
+        if st.session_state.last_review_notes:
+            st.caption(f"Response Review Agent: {st.session_state.last_review_notes}")
         st.markdown(
             f'<div class="answer-card">'
             f'<div class="answer-who"><span class="live-dot"></span>&nbsp;Explaining Agent</div>'
@@ -926,7 +1062,11 @@ elif st.session_state.page == "quiz":
         st.session_state.quiz_query = quiz_prompt
         try:
             with st.spinner("Retrieving content and writing your quiz…"):
-                quiz_chunks = st.session_state.retrieval_agent.retrieve(quiz_prompt, top_k=5)
+                enhancement = enhance_query(quiz_prompt, intent="quiz")
+                quiz_chunks = st.session_state.retrieval_agent.retrieve(
+                    enhancement["retrieval_query"],
+                    top_k=5,
+                )
                 st.session_state.retrieved_chunks = quiz_chunks
                 st.session_state.quiz_data = st.session_state.quiz_agent.generate_quiz(quiz_chunks)
                 st.session_state.revealed_answers = {}
@@ -936,6 +1076,10 @@ elif st.session_state.page == "quiz":
 
     quiz_data = st.session_state.quiz_data
     if quiz_data:
+        if st.session_state.last_enhanced_query:
+            st.caption(
+                f"Query Enhancer used: {st.session_state.last_enhanced_query.get('retrieval_query', '')}"
+            )
         st.markdown(f"### {quiz_data.get('title', 'Practice Quiz')}")
         total_questions = len(quiz_data.get("questions", []))
         graded_feedback = [
