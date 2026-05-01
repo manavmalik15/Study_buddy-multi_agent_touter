@@ -2,7 +2,7 @@
 
 Study Buddy is a multi-agent AI tutoring application that helps students learn from their own lecture materials. Users upload a PDF of lecture slides or notes, and the system retrieves relevant content, explains concepts in a guided lesson format, and generates practice quizzes based on the uploaded document.
 
-This project was built as a CS494 Agentic AI group project and demonstrates how multiple agents can coordinate around a shared learning task:
+This project was built to test & demonstrates how multiple agents can coordinate around a shared learning task:
 
 - A routing agent decides which capability is most appropriate for a user request.
 - A retrieval agent indexes and searches the uploaded lecture material.
@@ -233,16 +233,3 @@ These agents share state through the application and coordinate to support a lar
 - Add automated tests
 - Support more file types beyond PDF
 - Improve retrieval chunking and ranking quality
-
-## Submission Notes
-
-This repository contains the code for our final CS494 group project submission. The main deliverable is an interactive multi-agent study assistant that demonstrates:
-
-- agent specialization,
-- retrieval-augmented generation,
-- agent routing,
-- user-facing educational workflows in a complete application.
-
-## License
-
-This project was created for academic use as part of a university course submission.
